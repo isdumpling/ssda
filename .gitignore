@@ -1,0 +1,6 @@
+data
+temp
+__pycache__
+.idea
+*.pth
+output
