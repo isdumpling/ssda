@@ -50,9 +50,20 @@ class AudioLongTailDataset(Dataset):
         mel_spectrogram = mel_spectrogram_transform(waveform)
         log_mel_spectrogram = torch.log(mel_spectrogram + 1e-9)
 
-        if log_mel_spectrogram.shape[2] > self.target_length:
-            log_mel_spectrogram = log_mel_spectrogram[:, :, :self.target_length]
+        # 裁剪或填充 mel spectrogram，并记录 start 位置用于 waveform 对齐
+        T = log_mel_spectrogram.shape[2]
+        start = 0  # 默认从头开始
+        
+        if T > self.target_length:
+            if self.mode == 'train':
+                # 训练：随机裁剪
+                start = torch.randint(0, T - self.target_length + 1, (1,)).item()
+            else:
+                # 测试：居中裁剪
+                start = (T - self.target_length) // 2
+            log_mel_spectrogram = log_mel_spectrogram[:, :, start:start+self.target_length]
         else:
+            # 如果音频太短，进行填充
             padding = self.target_length - log_mel_spectrogram.shape[2]
             log_mel_spectrogram = torch.nn.functional.pad(log_mel_spectrogram, (0, padding))
 
@@ -60,16 +71,33 @@ class AudioLongTailDataset(Dataset):
             log_mel_spectrogram = self.transform(log_mel_spectrogram)
 
         if self.domain == 'target':
+            # 对 waveform 使用相同的 start 位置，确保与 mel 对齐
+            # hop_length=160，所以 waveform 的 start 位置需要乘以 160
             target_waveform_length = self.target_length * 160
-            if waveform.shape[1] > target_waveform_length:
-                waveform = waveform[:, :target_waveform_length]
+            waveform_start = start * 160
+            
+            # 检查 waveform 是否足够长并裁剪/填充
+            if waveform.shape[1] >= waveform_start + target_waveform_length:
+                waveform = waveform[:, waveform_start:waveform_start+target_waveform_length]
+            elif waveform.shape[1] > waveform_start:
+                # waveform 比 start 长但不够目标长度，需要裁剪后填充
+                cropped_wave = waveform[:, waveform_start:]
+                padding = target_waveform_length - cropped_wave.shape[1]
+                waveform = torch.nn.functional.pad(cropped_wave, (0, padding))
             else:
+                # waveform 太短，直接填充到目标长度
                 padding = target_waveform_length - waveform.shape[1]
                 waveform = torch.nn.functional.pad(waveform, (0, padding))
 
-            return log_mel_spectrogram, label, idx, waveform
+            # 在返回前创建连续内存副本，解决 DataLoader collate 问题
+            # 使用 +0 技巧强制创建新张量
+            mel_out = log_mel_spectrogram + 0.0
+            wave_out = waveform + 0.0
+            return mel_out, label, idx, wave_out
 
-        return log_mel_spectrogram, label, idx
+        # 对于 source domain 也创建连续副本
+        mel_out = log_mel_spectrogram + 0.0
+        return mel_out, label, idx
 
 def _load_domain_data(domain_dir, class_to_idx):
     print("-" * 50)

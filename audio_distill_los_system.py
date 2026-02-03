@@ -219,10 +219,12 @@ class AudioDistillLOSSystem(nn.Module):
         if ce_mask.any():
             loss_ce = self.loss_function(student_scores[ce_mask], effective_labels[ce_mask])
         else:
-            loss_ce = torch.zeros((), device=student_scores.device)
+            # 创建一个保持梯度图连接的零损失
+            loss_ce = student_scores.sum() * 0.0
 
         # --- 4. Distillation Loss on Unlabeled High-Confidence + High-Margin NEGATIVE Samples ---
-        distill_loss = torch.zeros((), device=student_scores.device)
+        # 创建一个保持梯度图连接的零损失
+        distill_loss = student_scores.sum() * 0.0
         dw = getattr(self.hparams, 'distill_weight', 0.0)
 
         # 构建 KD base mask: 仅在 unlabeled 高置信度负样本上应用 KD

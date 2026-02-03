@@ -82,16 +82,6 @@ def parse_args():
                         action='store_false',
                         help='Keep label smoothing enabled in Stage 2')
 
-    # --- 温度缩放和先验logit平移参数---
-    parser.add_argument('--apply_temperature_scaling', action='store_true', default=True,
-                        help='Apply temperature scaling for probability calibration')
-    parser.add_argument('--apply_prior_shift', action='store_true', default=True,
-                        help='Apply prior logit shift to compensate for source-target domain prior mismatch')
-    parser.add_argument('--source_prior', type=float, default=0.07,
-                        help='Source domain prior for positive class (cough), default=0.07 (96/1369)')
-    parser.add_argument('--target_prior', type=float, default=0.49,
-                        help='Target domain prior for positive class (cough), default=0.49 (399/811)')
-
     # --- 训练设置 ---
     parser.add_argument('--batch_size', default=32, type=int, help='Train batchsize')
     parser.add_argument('--test_batch_size', default=1, type=int, help='Test batchsize, must be 1 for sliding window')
@@ -232,16 +222,6 @@ def main():
     print(f"Label Smoothing (Stage 2): {'DISABLED' if args.disable_label_smoothing_stage2 else 'ENABLED'}")
     print(f"BCE pos_weight: {'ENABLED (weight=' + str(args.bce_pos_weight) + ')' if args.use_bce_pos_weight else 'DISABLED'}")
     print(f"Label Ratio (Stage 2 Target Supervision): {args.label_ratio}")
-    
-    print(f"\n[概率校准和阈值]")
-    print(f"Temperature Scaling: {'ENABLED' if args.apply_temperature_scaling else 'DISABLED'}")
-    print(f"Prior Logit Shift: {'ENABLED' if args.apply_prior_shift else 'DISABLED'}")
-    if args.apply_prior_shift:
-        print(f"  - Source Prior: {args.source_prior:.4f}")
-        print(f"  - Target Prior: {args.target_prior:.4f}")
-        import numpy as np
-        delta = np.log(args.target_prior / (1 - args.target_prior)) - np.log(args.source_prior / (1 - args.source_prior))
-        print(f"  - Logit Shift (Δ): {delta:.4f} (系统性降低cough阈值)")
     print("="*60 + "\n")
 
     # 实例化训练器

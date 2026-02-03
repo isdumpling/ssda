@@ -851,58 +851,6 @@ class CrossDomainAudioTrainer:
             torch.save(self.best_model, file_path)
             self.logger(f'Model saved to {file_path}', level=1)
 
-    
-    def apply_temperature_scaling(self, logits, labels):
-        from torch.optim import LBFGS
-        
-        print("\n" + "=" * 60)
-        print("Temperature Scaling - 概率校准")
-        print("=" * 60)
-        
-        # 创建温度参数
-        temperature = nn.Parameter(torch.ones(1).cuda() * 1.5)
-        
-        # NLL损失
-        criterion = nn.CrossEntropyLoss()
-        
-        # 优化温度
-        optimizer = LBFGS([temperature], lr=0.01, max_iter=50)
-        
-        def eval():
-            optimizer.zero_grad()
-            loss = criterion(logits / temperature, labels.long())
-            loss.backward()
-            return loss
-        
-        optimizer.step(eval)
-        
-        optimal_temp = temperature.item()
-        print(f"最优温度 T = {optimal_temp:.4f}")
-        print(f"校准前后对比：温度缩放可以将过度自信的概率拉回合理区间")
-        print("=" * 60 + "\n")
-        
-        self.logger(f"Temperature Scaling: 最优温度 T = {optimal_temp:.4f}", level=1)
-        
-        return optimal_temp
-    
-    def apply_prior_shift(self, logits, source_prior=0.07, target_prior=0.49):
-        import math
-        
-        # 计算logit偏移量
-        delta = math.log(target_prior / (1 - target_prior)) - math.log(source_prior / (1 - source_prior))
-        
-        print(f"\n应用先验logit平移）")
-        print(f"  源域先验: {source_prior:.4f}")
-        print(f"  目标域先验: {target_prior:.4f}")
-        print(f"  Logit偏移量 Δ: {delta:.4f}")
-        print(f"  效果：系统性降低cough的判决阈值\n")
-
-        # 对cough类的logit加上偏移量
-        adjusted_logits = logits.clone()
-        adjusted_logits[:, 0] += delta
-        
-        return adjusted_logits
-
     def run_full_training(self):
         print("Starting Cross-Domain Audio Long-Tail Training")
         print(f"Source domain: {self.args.source_domain}")
