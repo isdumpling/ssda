@@ -13,7 +13,7 @@ from utils.common import calculate_flops, hms_string
 from utils.logger import logger
 
 from torch_audiomentations import Compose, PitchShift, Gain
-from dataset.dataloader import get_cross_domain_audio_dataset
+from dataset.dataloader import get_cross_domain_audio_dataset, LOG_EPS
 import torch.utils.data as data
 
 from tqdm import tqdm
@@ -64,6 +64,17 @@ class CrossDomainAudioTrainer:
             PitchShift(min_transpose_semitones=-4, max_transpose_semitones=4, sample_rate=16000, p=0.5),  # 随机变调
             Gain(min_gain_in_db=-12, max_gain_in_db=12, p=0.5),              # 随机调整增益（音量）
         ])
+        
+        # 创建可复用的 MelSpectrogram transform（移到 GPU 上）
+        self.mel_transform = torchaudio.transforms.MelSpectrogram(
+            sample_rate=16000,
+            n_fft=400,
+            win_length=400,
+            hop_length=160,
+            n_mels=64,  # 必须与 dataloader 中的 N_MELS 一致
+            f_min=125,
+            f_max=7500
+        ).to(self.device)
 
     def setup_data(self):
         """设置数据加载器"""
@@ -91,7 +102,7 @@ class CrossDomainAudioTrainer:
                 shuffle=True,
                 num_workers=self.args.workers,
                 pin_memory=True,
-                drop_last=True,
+                drop_last=False,
                 worker_init_fn=worker_init_fn,
                 generator=self._generator
             )
@@ -103,7 +114,7 @@ class CrossDomainAudioTrainer:
             shuffle=True,
             num_workers=self.args.workers,
             pin_memory=True,
-            drop_last=True,
+            drop_last=False,
             worker_init_fn=worker_init_fn,
             generator=self._generator
         )
@@ -143,7 +154,7 @@ class CrossDomainAudioTrainer:
             self.source_trainset,
             batch_size=self.args.batch_size,
             num_workers=self.args.workers,
-            drop_last=True,
+            drop_last=False,
             pin_memory=True,
             sampler=sampler,
             worker_init_fn=worker_init_fn,
@@ -294,7 +305,7 @@ class CrossDomainAudioTrainer:
                 shuffle=True,
                 num_workers=self.args.workers,
                 pin_memory=True,
-                drop_last=True,
+                drop_last=False,
                 worker_init_fn=worker_init_fn,
                 generator=self._generator 
             )
@@ -509,6 +520,7 @@ class CrossDomainAudioTrainer:
             # 对原始波形应用强增强生成 x_target_strong
             x_target_strong = []
             target_waveform_length = 96 * 160  # TARGET_LENGTH * hop_length = 15360
+            TARGET_LEN = 96  # 目标时间帧数
             
             for waveform in waveforms:
                 # 应用强增强到波形
@@ -521,19 +533,21 @@ class CrossDomainAudioTrainer:
                     padding = target_waveform_length - waveform_augmented.shape[-1]
                     waveform_augmented = torch.nn.functional.pad(waveform_augmented, (0, padding))
                 
-                # 将增强后的波形转换为 Mel 频谱图
-                mel_spectrogram_transform = torchaudio.transforms.MelSpectrogram(
-                    sample_rate=16000,
-                    n_fft=400,
-                    win_length=400,
-                    hop_length=160,
-                    n_mels=64,  # 必须与dataloader中的N_MELS一致
-                    f_min=125,
-                    f_max=7500
-                ).to(self.device)
-                
-                mel_spec = mel_spectrogram_transform(waveform_augmented)
+                # 使用复用的 MelSpectrogram transform 转换为 Mel 频谱图
+                mel_spec = self.mel_transform(waveform_augmented)
                 log_mel_spec = torch.log(mel_spec + 1e-9)
+                
+                # 确保 log_mel_spec 的时间维度固定为 TARGET_LEN (96 帧)
+                T = log_mel_spec.shape[2]
+                if T > TARGET_LEN:
+                    # 居中裁剪（不引入随机性）
+                    start = (T - TARGET_LEN) // 2
+                    log_mel_spec = log_mel_spec[:, :, start:start+TARGET_LEN]
+                elif T < TARGET_LEN:
+                    # 使用 LOG_EPS padding（与 dataloader 保持一致）
+                    padding = TARGET_LEN - T
+                    log_mel_spec = F.pad(log_mel_spec, (0, padding), value=LOG_EPS)
+                
                 x_target_strong.append(log_mel_spec)
             
             x_target_strong = torch.stack(x_target_strong).to(self.device)

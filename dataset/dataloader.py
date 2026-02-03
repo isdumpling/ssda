@@ -4,9 +4,12 @@ import torch
 import torchaudio
 from sklearn.model_selection import train_test_split
 from torch.utils.data import Dataset
+import math
+import torch.nn.functional as F
 
 TARGET_LENGTH = 96
 N_MELS = 64
+LOG_EPS = math.log(1e-9)
 
 class AudioLongTailDataset(Dataset):
     def __init__(self, data_frame, data_dir, transform, target_length=TARGET_LENGTH, n_mels=N_MELS, mode='train', domain='source'):
@@ -65,7 +68,7 @@ class AudioLongTailDataset(Dataset):
         else:
             # 如果音频太短，进行填充
             padding = self.target_length - log_mel_spectrogram.shape[2]
-            log_mel_spectrogram = torch.nn.functional.pad(log_mel_spectrogram, (0, padding))
+            log_mel_spectrogram = F.pad(log_mel_spectrogram, (0, padding), value=LOG_EPS)
 
         if self.transform:
             log_mel_spectrogram = self.transform(log_mel_spectrogram)
