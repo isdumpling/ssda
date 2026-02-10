@@ -127,9 +127,9 @@ def get_cross_domain_audio_dataset(root, args):
 
     seed = int(args.seed)
 
-    source_train_df, source_test_df = train_test_split(source_df, test_size=0.2, random_state=seed, stratify=source_df['label'])
+    source_train_df, source_test_df = train_test_split(source_df, test_size=0.5, random_state=seed, stratify=source_df['label'])
 
-    target_train_df, target_test_df = train_test_split(target_df, test_size=0.2, random_state=seed, stratify=target_df['label'])
+    target_train_df, target_test_df = train_test_split(target_df, test_size=0.5, random_state=seed, stratify=target_df['label'])
 
     source_train_dataset = AudioLongTailDataset(source_train_df, root, transform=None, mode='train', domain='source')
     source_test_dataset = AudioLongTailDataset(source_test_df, root, transform=None, mode='test', domain='source')

@@ -144,7 +144,7 @@ def parse_args():
                         help='Ratio of source to target batches in stage 2 when use_source_in_stage2 is enabled')
     
     # --- Stage 2 半监督学习参数 ---
-    parser.add_argument('--label_ratio', type=float, default=0.0,
+    parser.add_argument('--label_ratio', type=float, default=0.2,
                         help='Ratio of target domain samples in Stage 2 that use ground-truth labels (0.0 = unsupervised, 1.0 = fully supervised on target).')
 
     args = parser.parse_args()
